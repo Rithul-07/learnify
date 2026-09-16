@@ -8,30 +8,72 @@ def create_app():
     app = Flask(__name__)
     app.config.from_object(Config)
 
-    # ── Try to initialize MySQL ──────────────────────────────
+    # ── Try to initialize PostgreSQL ──────────────────────────────
     app.config['MYSQL_AVAILABLE'] = False
     app.mysql = None
     
     try:
-        from flask_mysqldb import MySQL
-        import MySQLdb
+        import psycopg2
+        from psycopg2.extras import RealDictCursor
         
+        # We create a dummy class to mock the `mysql.connection.cursor()` 
+        # and `mysql.connection.commit()` interface used in routes
+        class PGConnection:
+            def __init__(self, app):
+                self.app = app
+                
+            @property
+            def connection(self):
+                # Return a new connection per request, or we could pool. 
+                # For simplicity, returning a new one.
+                # A better approach is connecting per request, but the existing code
+                # expects `current_app.mysql.connection`.
+                # We will just return a single persistent connection here,
+                # though psycopg2 connection pool is better for prod.
+                if not hasattr(self, '_conn') or self._conn.closed:
+                    self._conn = psycopg2.connect(
+                        host=self.app.config['PG_HOST'],
+                        user=self.app.config['PG_USER'],
+                        password=self.app.config['PG_PASSWORD'],
+                        dbname=self.app.config['PG_DB'],
+                        port=self.app.config['PG_PORT'],
+                        connect_timeout=2
+                    )
+                return self._conn
+                
         # Test connection once at startup
-        test_conn = MySQLdb.connect(
-            host=app.config['MYSQL_HOST'],
-            user=app.config['MYSQL_USER'],
-            passwd=app.config['MYSQL_PASSWORD'],
-            db=app.config['MYSQL_DB'],
+        test_conn = psycopg2.connect(
+            host=app.config['PG_HOST'],
+            user=app.config['PG_USER'],
+            password=app.config['PG_PASSWORD'],
+            dbname=app.config['PG_DB'],
+            port=app.config['PG_PORT'],
             connect_timeout=2
         )
         test_conn.close()
         
-        mysql = MySQL(app)
-        app.mysql = mysql
+        # The routes expect `cur = current_app.mysql.connection.cursor()`
+        # We need to make sure cursor() returns a RealDictCursor
+        class PGMock:
+            def __init__(self, app):
+                self.conn_manager = PGConnection(app)
+                
+            @property
+            def connection(self):
+                conn = self.conn_manager.connection
+                # We need to patch the cursor method to use RealDictCursor
+                original_cursor = conn.cursor
+                def cursor_patch(*args, **kwargs):
+                    kwargs['cursor_factory'] = RealDictCursor
+                    return original_cursor(*args, **kwargs)
+                conn.cursor = cursor_patch
+                return conn
+                
+        app.mysql = PGMock(app)
         app.config['MYSQL_AVAILABLE'] = True
-        print("MySQL connected successfully.")
+        print("PostgreSQL connected successfully.")
     except Exception as e:
-        print(f"MySQL connection failed: {e}. Falling back to Mock Mode.")
+        print(f"PostgreSQL connection failed: {e}. Falling back to Mock Mode.")
         app.config['MYSQL_AVAILABLE'] = False
         app.mysql = None
 

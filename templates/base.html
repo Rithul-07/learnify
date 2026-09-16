@@ -8,13 +8,17 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
+    <div class="blob blob-1"></div>
+    <div class="blob blob-2"></div>
+    <div class="blob blob-3"></div>
+
     <nav class="navbar navbar-expand-lg glass-nav sticky-top">
         <div class="container">
             <a class="navbar-brand" href="{{ url_for('views.home') }}">
@@ -76,7 +80,7 @@
         <div class="container footer-row">
             <div>
                 <p class="footer-brand mb-1"><i class="bi bi-mortarboard-fill me-1" style="color: var(--accent);"></i>Learnify</p>
-                <p class="footer-copy mb-0">A simple learning platform built with Flask & MySQL.</p>
+                <p class="footer-copy mb-0">A premium learning platform built with Flask & PostgreSQL.</p>
             </div>
             <p class="footer-copy mb-0">&copy; {{ now.year if now else '2026' }} Learnify</p>
         </div>

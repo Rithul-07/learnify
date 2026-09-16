@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: learnify
+    env: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.0
+      - key: PG_HOST
+        fromDatabase:
+          name: learnify-db
+          property: host
+      - key: PG_USER
+        fromDatabase:
+          name: learnify-db
+          property: user
+      - key: PG_PASSWORD
+        fromDatabase:
+          name: learnify-db
+          property: password
+      - key: PG_DB
+        fromDatabase:
+          name: learnify-db
+          property: database
+      - key: PG_PORT
+        fromDatabase:
+          name: learnify-db
+          property: port
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ADMIN_SECRET_KEY
+        generateValue: true
+
+databases:
+  - name: learnify-db
+    databaseName: learnify
+    user: learnify_user
