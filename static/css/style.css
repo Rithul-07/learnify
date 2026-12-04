@@ -719,6 +719,51 @@ td { color: var(--text) !important; }
 .fade-up-d3 { animation-delay: 0.15s; }
 .fade-up-d4 { animation-delay: 0.2s; }
 
+/* ── Accessibility ─────────────────────────────── */
+.skip-link {
+    position: absolute;
+    left: 12px;
+    top: -48px;
+    z-index: 2000;
+    padding: 8px 14px;
+    background: var(--accent);
+    color: #fff;
+    border-radius: 9999px;
+    text-decoration: none;
+}
+.skip-link:focus { top: 12px; }
+
+a:focus-visible,
+button:focus-visible,
+.btn:focus-visible {
+    outline: 3px solid var(--accent-glow);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* Respect users who ask the OS for less motion */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+/* ── Demo-mode banner ──────────────────────────── */
+.demo-banner {
+    margin: 12px auto 0;
+    max-width: 720px;
+    padding: 8px 16px;
+    text-align: center;
+    font-size: 0.875rem;
+    color: var(--text);
+    background: var(--yellow-soft);
+    border: 1px solid rgba(193, 140, 93, 0.35);
+    border-radius: 9999px;
+}
+
 /* ── Scrollbar ─────────────────────────────────── */
 ::-webkit-scrollbar { width: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }

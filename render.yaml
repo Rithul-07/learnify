@@ -3,10 +3,10 @@ services:
     name: learnify
     env: python
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT
+    startCommand: gunicorn "app:create_app()" --bind 0.0.0.0:$PORT
     envVars:
       - key: PYTHON_VERSION
-        value: 3.11.0
+        value: 3.12.7
       - key: PG_HOST
         fromDatabase:
           name: learnify-db
@@ -31,6 +31,8 @@ services:
         generateValue: true
       - key: ADMIN_SECRET_KEY
         generateValue: true
+      - key: SESSION_COOKIE_SECURE
+        value: "1"
 
 databases:
   - name: learnify-db

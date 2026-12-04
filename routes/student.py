@@ -1,6 +1,23 @@
-from flask import Blueprint, render_template, session, current_app, redirect, url_for, flash
+import psycopg2
+from flask import (
+    Blueprint,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    session,
+    url_for,
+)
+
+from db import db_available, get_db
+from mock_data import (
+    COURSES,
+    ENROLLED_IDS,
+    MOCK_CERTIFICATES,
+    MOCK_PROGRESS,
+    get_course_sections,
+)
 from routes import login_required
-from mock_data import COURSES, ENROLLED_IDS, MOCK_PROGRESS, MOCK_CERTIFICATES, get_course_sections
 
 student_bp = Blueprint('student', __name__)
 
@@ -11,15 +28,15 @@ def dashboard():
     enrolled_courses = []
     certificates = []
 
-    if current_app.config.get('MYSQL_AVAILABLE'):
+    if db_available():
         try:
-            cur = current_app.mysql.connection.cursor()
+            cur = get_db().cursor()
             cur.execute('''
                 SELECT c.*, cat.name AS category_name, cat.icon AS category_icon,
                        e.enrolled_at, e.completed_at,
                        (SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id) AS total_lessons,
                        (SELECT COUNT(*) FROM lesson_progress lp
-                        WHERE lp.user_id=%s AND lp.course_id=c.id AND lp.completed=1) AS completed_lessons
+                        WHERE lp.user_id=%s AND lp.course_id=c.id AND lp.completed=TRUE) AS completed_lessons
                 FROM enrollments e
                 JOIN courses c ON e.course_id = c.id
                 LEFT JOIN categories cat ON c.category_id = cat.id
@@ -37,7 +54,8 @@ def dashboard():
             ''', (session['user_id'],))
             certificates = cur.fetchall()
             cur.close()
-        except Exception:
+        except psycopg2.Error:
+            current_app.logger.exception('Database error')
             enrolled_courses = _mock_enrolled()
             certificates = MOCK_CERTIFICATES
     else:
@@ -56,9 +74,9 @@ def progress(slug):
     sections = []
     completed_lessons = []
 
-    if current_app.config.get('MYSQL_AVAILABLE'):
+    if db_available():
         try:
-            cur = current_app.mysql.connection.cursor()
+            cur = get_db().cursor()
             cur.execute('SELECT c.*, cat.name AS category_name FROM courses c LEFT JOIN categories cat ON c.category_id=cat.id WHERE c.slug=%s', (slug,))
             course = cur.fetchone()
             if course:
@@ -70,11 +88,12 @@ def progress(slug):
                 sections = secs
                 cur.execute('''
                     SELECT lesson_id FROM lesson_progress
-                    WHERE user_id=%s AND course_id=%s AND completed=1
+                    WHERE user_id=%s AND course_id=%s AND completed=TRUE
                 ''', (session['user_id'], course['id']))
                 completed_lessons = [r['lesson_id'] for r in cur.fetchall()]
             cur.close()
-        except Exception:
+        except psycopg2.Error:
+            current_app.logger.exception('Database error')
             course = next((c for c in COURSES if c['slug'] == slug), None)
             if course:
                 sections = get_course_sections(course['id'])

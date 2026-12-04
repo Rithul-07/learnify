@@ -1,9 +1,20 @@
 import re
-from flask import (Blueprint, render_template, request, redirect,
-                   url_for, flash, session, current_app)
+
+import psycopg2
+from flask import (
+    Blueprint,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+
+from db import db_available, get_db
+from mock_data import CATEGORIES, COURSES, MOCK_ENROLLMENTS, MOCK_USERS
 from routes import admin_required
-from mock_data import (COURSES, CATEGORIES, MOCK_USERS,
-                       MOCK_ENROLLMENTS)
 
 admin_bp = Blueprint('admin', __name__)
 
@@ -14,10 +25,10 @@ def dashboard():
     stats = {}
     recent_enrollments = []
 
-    if current_app.config.get('MYSQL_AVAILABLE'):
+    if db_available():
         try:
-            cur = current_app.mysql.connection.cursor()
-            cur.execute('SELECT COUNT(*) AS cnt FROM users WHERE role="student"')
+            cur = get_db().cursor()
+            cur.execute("SELECT COUNT(*) AS cnt FROM users WHERE role='student'")
             stats['students'] = cur.fetchone()['cnt']
             cur.execute('SELECT COUNT(*) AS cnt FROM courses')
             stats['courses'] = cur.fetchone()['cnt']
@@ -34,7 +45,8 @@ def dashboard():
             ''')
             recent_enrollments = cur.fetchall()
             cur.close()
-        except Exception:
+        except psycopg2.Error:
+            current_app.logger.exception('Database error')
             stats = _mock_stats()
             recent_enrollments = MOCK_ENROLLMENTS
     else:
@@ -61,14 +73,15 @@ def post_course():
 
         slug = _slugify(title)
 
-        if current_app.config.get('MYSQL_AVAILABLE'):
+        if db_available():
             try:
-                cur = current_app.mysql.connection.cursor()
+                cur = get_db().cursor()
                 cur.execute('''
                     INSERT INTO courses (title, slug, description, category_id, level, status, admin_id)
                     VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    RETURNING id
                 ''', (title, slug, description, category_id, level, status, session['user_id']))
-                course_id = cur.lastrowid
+                course_id = cur.fetchone()['id']
 
                 # ── Dynamic sections & lessons ──────────────
                 sec_idx = 0
@@ -79,8 +92,9 @@ def post_course():
                     cur.execute('''
                         INSERT INTO sections (course_id, title, position)
                         VALUES (%s, %s, %s)
+                        RETURNING id
                     ''', (course_id, sec_title.strip(), sec_idx))
-                    section_id = cur.lastrowid
+                    section_id = cur.fetchone()['id']
 
                     les_idx = 0
                     while True:
@@ -98,12 +112,13 @@ def post_course():
                         les_idx += 1
                     sec_idx += 1
 
-                current_app.mysql.connection.commit()
+                get_db().commit()
                 cur.close()
                 flash('Course created successfully!', 'success')
                 return redirect(url_for('admin.dashboard'))
-            except Exception as e:
-                flash(f'Error creating course: {e}', 'error')
+            except psycopg2.Error:
+                current_app.logger.exception('Database error')
+                flash('Something went wrong on our side. Please try again.', 'error')
                 return redirect(url_for('admin.post_course'))
         else:
             flash('Course created successfully! (demo mode)', 'success')
@@ -111,13 +126,14 @@ def post_course():
 
     # GET — load categories
     categories = CATEGORIES
-    if current_app.config.get('MYSQL_AVAILABLE'):
+    if db_available():
         try:
-            cur = current_app.mysql.connection.cursor()
+            cur = get_db().cursor()
             cur.execute('SELECT * FROM categories ORDER BY name')
             categories = cur.fetchall()
             cur.close()
-        except Exception:
+        except psycopg2.Error:
+            current_app.logger.exception('Database error')
             pass
 
     return render_template('admin/post_course.html', categories=categories)
@@ -127,13 +143,14 @@ def post_course():
 @admin_required
 def manage_students():
     users = []
-    if current_app.config.get('MYSQL_AVAILABLE'):
+    if db_available():
         try:
-            cur = current_app.mysql.connection.cursor()
+            cur = get_db().cursor()
             cur.execute('SELECT * FROM users ORDER BY created_at DESC')
             users = cur.fetchall()
             cur.close()
-        except Exception:
+        except psycopg2.Error:
+            current_app.logger.exception('Database error')
             users = MOCK_USERS
     else:
         users = MOCK_USERS
@@ -144,20 +161,21 @@ def manage_students():
 @admin_bp.route('/toggle-user/<int:user_id>', methods=['POST'])
 @admin_required
 def toggle_user(user_id):
-    if current_app.config.get('MYSQL_AVAILABLE'):
+    if db_available():
         try:
-            cur = current_app.mysql.connection.cursor()
+            cur = get_db().cursor()
             cur.execute('SELECT is_active FROM users WHERE id=%s', (user_id,))
             user = cur.fetchone()
             if user:
-                new_status = 0 if user['is_active'] else 1
+                new_status = not user['is_active']
                 cur.execute('UPDATE users SET is_active=%s WHERE id=%s',
                             (new_status, user_id))
-                current_app.mysql.connection.commit()
+                get_db().commit()
                 flash('User status updated.', 'success')
             cur.close()
-        except Exception as e:
-            flash(f'Error: {e}', 'error')
+        except psycopg2.Error:
+            current_app.logger.exception('Database error')
+            flash('Something went wrong on our side. Please try again.', 'error')
     else:
         flash('User status toggled! (demo mode)', 'success')
     return redirect(url_for('admin.manage_students'))
@@ -170,15 +188,16 @@ def delete_user(user_id):
         flash('You cannot delete yourself.', 'error')
         return redirect(url_for('admin.manage_students'))
 
-    if current_app.config.get('MYSQL_AVAILABLE'):
+    if db_available():
         try:
-            cur = current_app.mysql.connection.cursor()
+            cur = get_db().cursor()
             cur.execute('DELETE FROM users WHERE id=%s', (user_id,))
-            current_app.mysql.connection.commit()
+            get_db().commit()
             cur.close()
             flash('User deleted.', 'success')
-        except Exception as e:
-            flash(f'Error: {e}', 'error')
+        except psycopg2.Error:
+            current_app.logger.exception('Database error')
+            flash('Something went wrong on our side. Please try again.', 'error')
     else:
         flash('User deleted! (demo mode)', 'success')
     return redirect(url_for('admin.manage_students'))
@@ -187,15 +206,16 @@ def delete_user(user_id):
 @admin_bp.route('/delete-course/<int:course_id>', methods=['POST'])
 @admin_required
 def delete_course(course_id):
-    if current_app.config.get('MYSQL_AVAILABLE'):
+    if db_available():
         try:
-            cur = current_app.mysql.connection.cursor()
+            cur = get_db().cursor()
             cur.execute('DELETE FROM courses WHERE id=%s', (course_id,))
-            current_app.mysql.connection.commit()
+            get_db().commit()
             cur.close()
             flash('Course deleted.', 'success')
-        except Exception as e:
-            flash(f'Error: {e}', 'error')
+        except psycopg2.Error:
+            current_app.logger.exception('Database error')
+            flash('Something went wrong on our side. Please try again.', 'error')
     else:
         flash('Course deleted! (demo mode)', 'success')
     return redirect(url_for('admin.dashboard'))

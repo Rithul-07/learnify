@@ -44,6 +44,7 @@
 
                     {% if lesson.id not in completed_lessons %}
                     <form method="POST" action="{{ url_for('courses.complete_lesson', slug=course.slug, lesson_id=lesson.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="btn btn-glass btn-sm">
                             <i class="bi bi-check2 me-1"></i>Mark Complete
                         </button>

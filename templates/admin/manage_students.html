@@ -42,6 +42,7 @@
                         </td>
                         <td class="bg-transparent align-middle" style="border-color: var(--border) !important;">
                             <form method="POST" action="{{ url_for('admin.toggle_user', user_id=user.id) }}" style="display:inline;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="btn btn-glass btn-sm">Toggle</button>
                             </form>
                         </td>
