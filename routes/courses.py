@@ -1,6 +1,24 @@
-from flask import Blueprint, render_template, request, redirect, url_for, flash, session, current_app
+import psycopg2
+from flask import (
+    Blueprint,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+
+from db import db_available, get_db
+from mock_data import (
+    CATEGORIES,
+    COURSES,
+    ENROLLED_IDS,
+    MOCK_PROGRESS,
+    get_course_sections,
+)
 from routes import login_required
-from mock_data import COURSES, CATEGORIES, get_course_sections, ENROLLED_IDS, MOCK_PROGRESS
 
 courses_bp = Blueprint('courses', __name__)
 
@@ -12,9 +30,9 @@ def course_list():
     search_q = request.args.get('q', '').strip()
     sort_by = request.args.get('sort', 'newest')
 
-    if current_app.config.get('MYSQL_AVAILABLE'):
+    if db_available():
         try:
-            cur = current_app.mysql.connection.cursor()
+            cur = get_db().cursor()
             query = '''
                 SELECT c.*, cat.name AS category_name, cat.icon AS category_icon,
                        (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id) AS enrolled_count,
@@ -31,7 +49,7 @@ def course_list():
                 query += ' AND c.level = %s'
                 params.append(level_filter)
             if search_q:
-                query += ' AND (c.title LIKE %s OR c.description LIKE %s)'
+                query += ' AND (c.title ILIKE %s OR c.description ILIKE %s)'
                 like = f'%{search_q}%'
                 params.extend([like, like])
             if sort_by == 'popular':
@@ -43,7 +61,8 @@ def course_list():
             cur.execute('SELECT * FROM categories ORDER BY name')
             categories = cur.fetchall()
             cur.close()
-        except Exception:
+        except psycopg2.Error:
+            current_app.logger.exception('Database error')
             courses = COURSES
             categories = CATEGORIES
     else:
@@ -75,12 +94,11 @@ def course_detail(slug):
     course = None
     sections = []
     is_enrolled = False
-    progress = {}
     completed_lessons = []
 
-    if current_app.config.get('MYSQL_AVAILABLE'):
+    if db_available():
         try:
-            cur = current_app.mysql.connection.cursor()
+            cur = get_db().cursor()
             cur.execute('''
                 SELECT c.*, cat.name AS category_name, cat.icon AS category_icon,
                        (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id) AS enrolled_count,
@@ -109,11 +127,12 @@ def course_detail(slug):
                     if is_enrolled:
                         cur.execute('''
                             SELECT lesson_id FROM lesson_progress
-                            WHERE user_id=%s AND course_id=%s AND completed=1
+                            WHERE user_id=%s AND course_id=%s AND completed=TRUE
                         ''', (session['user_id'], course['id']))
                         completed_lessons = [r['lesson_id'] for r in cur.fetchall()]
             cur.close()
-        except Exception:
+        except psycopg2.Error:
+            current_app.logger.exception('Database error')
             course = next((c for c in COURSES if c['slug'] == slug), None)
             if course:
                 sections = get_course_sections(course['id'])
@@ -149,9 +168,9 @@ def course_detail(slug):
 @courses_bp.route('/courses/<slug>/enroll', methods=['POST'])
 @login_required
 def enroll(slug):
-    if current_app.config.get('MYSQL_AVAILABLE'):
+    if db_available():
         try:
-            cur = current_app.mysql.connection.cursor()
+            cur = get_db().cursor()
             cur.execute('SELECT id FROM courses WHERE slug=%s', (slug,))
             course = cur.fetchone()
             if course:
@@ -160,15 +179,16 @@ def enroll(slug):
                 if not cur.fetchone():
                     cur.execute('INSERT INTO enrollments (user_id, course_id) VALUES (%s,%s)',
                                 (session['user_id'], course['id']))
-                    current_app.mysql.connection.commit()
+                    get_db().commit()
                     flash('Successfully enrolled!', 'success')
                 else:
                     flash('You are already enrolled.', 'info')
             else:
                 flash('Course not found.', 'error')
             cur.close()
-        except Exception as e:
-            flash(f'Enrollment error: {e}', 'error')
+        except psycopg2.Error:
+            current_app.logger.exception('Database error')
+            flash('Something went wrong on our side. Please try again.', 'error')
     else:
         flash('Successfully enrolled! (demo mode)', 'success')
 
@@ -178,18 +198,19 @@ def enroll(slug):
 @courses_bp.route('/courses/<slug>/complete-lesson/<int:lesson_id>', methods=['POST'])
 @login_required
 def complete_lesson(slug, lesson_id):
-    if current_app.config.get('MYSQL_AVAILABLE'):
+    if db_available():
         try:
-            cur = current_app.mysql.connection.cursor()
+            cur = get_db().cursor()
             cur.execute('SELECT id FROM courses WHERE slug=%s', (slug,))
             course = cur.fetchone()
             if course:
                 cur.execute('''
                     INSERT INTO lesson_progress (user_id, lesson_id, course_id, completed, completed_at)
-                    VALUES (%s, %s, %s, 1, NOW())
-                    ON DUPLICATE KEY UPDATE completed=1, completed_at=NOW()
+                    VALUES (%s, %s, %s, TRUE, NOW())
+                    ON CONFLICT (user_id, lesson_id)
+                    DO UPDATE SET completed=TRUE, completed_at=NOW()
                 ''', (session['user_id'], lesson_id, course['id']))
-                current_app.mysql.connection.commit()
+                get_db().commit()
 
                 # Check if all lessons are completed — issue certificate
                 cur.execute('SELECT COUNT(*) AS cnt FROM lessons WHERE course_id=%s',
@@ -197,25 +218,27 @@ def complete_lesson(slug, lesson_id):
                 total = cur.fetchone()['cnt']
                 cur.execute('''
                     SELECT COUNT(*) AS cnt FROM lesson_progress
-                    WHERE user_id=%s AND course_id=%s AND completed=1
+                    WHERE user_id=%s AND course_id=%s AND completed=TRUE
                 ''', (session['user_id'], course['id']))
                 done = cur.fetchone()['cnt']
                 if done >= total and total > 0:
                     import uuid as _uuid
                     cert_code = 'LRFY-' + _uuid.uuid4().hex[:8].upper()
                     cur.execute('''
-                        INSERT IGNORE INTO certificates (user_id, course_id, cert_code)
+                        INSERT INTO certificates (user_id, course_id, cert_code)
                         VALUES (%s, %s, %s)
+                        ON CONFLICT DO NOTHING
                     ''', (session['user_id'], course['id'], cert_code))
                     cur.execute('''
                         UPDATE enrollments SET completed_at=NOW()
                         WHERE user_id=%s AND course_id=%s
                     ''', (session['user_id'], course['id']))
-                    current_app.mysql.connection.commit()
+                    get_db().commit()
                     flash('🎉 Congratulations! You completed this course and earned a certificate!', 'success')
             cur.close()
-        except Exception as e:
-            flash(f'Error: {e}', 'error')
+        except psycopg2.Error:
+            current_app.logger.exception('Database error')
+            flash('Something went wrong on our side. Please try again.', 'error')
     else:
         flash('Lesson marked complete! (demo mode)', 'success')
 

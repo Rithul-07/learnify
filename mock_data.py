@@ -1,6 +1,5 @@
 """
-Mock data used when MySQL is not yet connected.
-Delete this file once your database is live.
+Demo data used when PostgreSQL is unreachable (demo mode).
 """
 import uuid
 from datetime import datetime, timedelta

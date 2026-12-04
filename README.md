@@ -39,12 +39,14 @@ This project is configured to run effortlessly on **Render**.
 ## 💻 Local Development
 
 ### 1. Clone & Setup
+Requires Python 3.10+.
 ```bash
-git clone https://github.com/your-username/learnify.git
+git clone https://github.com/Rithul-07/learnify.git
 cd learnify
 python -m venv venv
 source venv/bin/activate  # On Windows: venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
+cp .env.example .env      # then edit the values
 ```
 
 ### 2. Database Setup (Optional - Demo Mode)
@@ -53,15 +55,41 @@ By default, if no database is connected, Learnify falls back to a **Demo Mode** 
 To use PostgreSQL locally:
 1. Ensure PostgreSQL is installed and running.
 2. Run the schema: `psql -U postgres -f postgres_schema.sql`
-3. Set environment variables (`PG_HOST`, `PG_USER`, `PG_PASSWORD`, `PG_DB`).
+3. Set the `PG_*` variables in `.env`.
 
 ### 3. Run the App
 ```bash
-flask run --debug
+set -a; source .env; set +a
+flask --app "app:create_app()" run --debug
 ```
-Open `http://127.0.0.1:5000`
+Open `http://127.0.0.1:5000`. A banner at the top shows when the app is in demo mode.
 
-### Demo Credentials
+### 4. Run the Tests
+```bash
+pytest                 # demo-mode tests, no database needed
+ruff check .
+```
+The PostgreSQL integration tests in `tests/test_postgres.py` run when `TEST_PG_HOST` is set. They create and drop a `learnify_test` database:
+```bash
+TEST_PG_HOST=localhost TEST_PG_USER=postgres TEST_PG_PASSWORD=secret pytest
+```
+
+### Configuration
+| Variable | Purpose |
+|---|---|
+| `SECRET_KEY` | Signs session cookies. If unset, a random key is used and logins reset on restart. |
+| `ADMIN_SECRET_KEY` | Entering it on the register form creates an admin. Unset = admin sign-up disabled. |
+| `PG_HOST`, `PG_PORT`, `PG_USER`, `PG_PASSWORD`, `PG_DB` | PostgreSQL connection. |
+| `SESSION_COOKIE_SECURE` | Set to `1` behind HTTPS (set automatically on Render). |
+
+### Security
+- CSRF tokens on every form (Flask-WTF).
+- Passwords hashed with Werkzeug; parameterised SQL everywhere.
+- Database errors are logged server-side and never shown to users.
+
+### Demo Credentials (demo mode only)
+With no database, any email/password logs you in as a student. With PostgreSQL connected, register a normal account.
+
 | Role | Email | Password |
 |---|---|---|
 | **Admin** | `admin@learnify.com` | `admin123` |

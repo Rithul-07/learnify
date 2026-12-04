@@ -1,5 +1,8 @@
-from flask import Blueprint, render_template, current_app
-from mock_data import COURSES, CATEGORIES
+import psycopg2
+from flask import Blueprint, current_app, render_template
+
+from db import db_available, get_db
+from mock_data import CATEGORIES, COURSES
 
 views_bp = Blueprint('views', __name__)
 
@@ -7,9 +10,9 @@ views_bp = Blueprint('views', __name__)
 @views_bp.route('/')
 def home():
     # ── Featured courses (latest 3 published) ────────────────
-    if current_app.config.get('MYSQL_AVAILABLE'):
+    if db_available():
         try:
-            cur = current_app.mysql.connection.cursor()
+            cur = get_db().cursor()
             cur.execute('''
                 SELECT c.*, cat.name AS category_name, cat.icon AS category_icon,
                        (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id) AS enrolled_count,
@@ -20,14 +23,15 @@ def home():
                 ORDER BY c.created_at DESC LIMIT 6
             ''')
             featured = cur.fetchall()
-            cur.execute('SELECT COUNT(*) AS cnt FROM users WHERE role="student"')
+            cur.execute("SELECT COUNT(*) AS cnt FROM users WHERE role='student'")
             total_students = cur.fetchone()['cnt']
-            cur.execute('SELECT COUNT(*) AS cnt FROM courses WHERE status="published"')
+            cur.execute("SELECT COUNT(*) AS cnt FROM courses WHERE status='published'")
             total_courses = cur.fetchone()['cnt']
             cur.execute('SELECT COUNT(*) AS cnt FROM enrollments')
             total_enrollments = cur.fetchone()['cnt']
             cur.close()
-        except Exception:
+        except psycopg2.Error:
+            current_app.logger.exception('Database error')
             featured = COURSES[:6]
             total_students = 2847
             total_courses = len(COURSES)

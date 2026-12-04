@@ -1,6 +1,19 @@
-from flask import Blueprint, render_template, request, redirect, url_for, flash, session
-from werkzeug.security import generate_password_hash, check_password_hash
-from flask import current_app
+import hmac
+
+import psycopg2
+from flask import (
+    Blueprint,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from db import db_available, get_db
 
 auth_bp = Blueprint('auth', __name__)
 
@@ -42,7 +55,9 @@ def register():
         # ── Determine role ──────────────────────────────────
         role = 'student'
         if admin_key:
-            if admin_key == current_app.config.get('ADMIN_SECRET_KEY'):
+            expected = current_app.config.get('ADMIN_SECRET_KEY') or ''
+            # compare_digest avoids leaking the key through response timing
+            if expected and hmac.compare_digest(admin_key, expected):
                 role = 'admin'
             else:
                 flash('Invalid admin secret key.', 'error')
@@ -51,9 +66,9 @@ def register():
         password_hash = generate_password_hash(password)
 
         # ── Database insert ─────────────────────────────────
-        if current_app.config.get('MYSQL_AVAILABLE'):
+        if db_available():
             try:
-                cur = current_app.mysql.connection.cursor()
+                cur = get_db().cursor()
                 cur.execute('SELECT id FROM users WHERE email=%s OR username=%s',
                             (email, username))
                 if cur.fetchone():
@@ -65,10 +80,11 @@ def register():
                        VALUES (%s, %s, %s, %s, %s)''',
                     (username, email, password_hash, full_name, role)
                 )
-                current_app.mysql.connection.commit()
+                get_db().commit()
                 cur.close()
-            except Exception as e:
-                flash(f'Registration error: {e}', 'error')
+            except psycopg2.Error:
+                current_app.logger.exception('Database error')
+                flash('Something went wrong on our side. Please try again.', 'error')
                 return redirect(url_for('auth.register'))
         # (mock mode — no DB, just flash success)
 
@@ -95,13 +111,14 @@ def login():
 
         user = None
 
-        if current_app.config.get('MYSQL_AVAILABLE'):
+        if db_available():
             try:
-                cur = current_app.mysql.connection.cursor()
+                cur = get_db().cursor()
                 cur.execute('SELECT * FROM users WHERE email=%s', (email,))
                 user = cur.fetchone()
                 cur.close()
-            except Exception:
+            except psycopg2.Error:
+                current_app.logger.exception('Database error')
                 user = None
 
         if user:
@@ -122,7 +139,7 @@ def login():
                 return redirect(url_for('auth.login'))
         else:
             # ── Mock-login for demo (no DB) ─────────────────
-            if not current_app.config.get('MYSQL_AVAILABLE'):
+            if not db_available():
                 if email == 'admin@learnify.com' and password == 'admin123':
                     session['user_id'] = 1
                     session['username'] = 'admin'
@@ -143,7 +160,7 @@ def login():
     return render_template('login.html')
 
 
-@auth_bp.route('/logout')
+@auth_bp.route('/logout', methods=['POST'])
 def logout():
     session.clear()
     flash('You have been logged out.', 'info')
