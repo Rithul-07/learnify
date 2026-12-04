@@ -16,6 +16,7 @@ def app():
         'SECRET_KEY': 'test',
         'WTF_CSRF_ENABLED': False,
         'DB_AVAILABLE': False,
+        'DEMO_MODE': True,
         'ADMIN_SECRET_KEY': 'right-key',
     })
 

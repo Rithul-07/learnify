@@ -20,6 +20,10 @@ class Config:
     # Left unset, admin self-registration is disabled.
     ADMIN_SECRET_KEY = os.environ.get('ADMIN_SECRET_KEY')
 
+    # Allows the hard-coded demo logins when no database is connected.
+    # Never set this in production.
+    DEMO_MODE = os.environ.get('DEMO_MODE') == '1'
+
     PG_HOST = os.environ.get('PG_HOST', 'localhost')
     PG_USER = os.environ.get('PG_USER', 'postgres')
     PG_PASSWORD = os.environ.get('PG_PASSWORD', '')

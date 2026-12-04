@@ -139,7 +139,9 @@ def login():
                 return redirect(url_for('auth.login'))
         else:
             # ── Mock-login for demo (no DB) ─────────────────
-            if not db_available():
+            # Only when DEMO_MODE is set explicitly, so a database outage in
+            # production can never turn on the hard-coded demo accounts.
+            if not db_available() and current_app.config.get('DEMO_MODE'):
                 if email == 'admin@learnify.com' and password == 'admin123':
                     session['user_id'] = 1
                     session['username'] = 'admin'

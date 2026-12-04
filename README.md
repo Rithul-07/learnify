@@ -88,7 +88,7 @@ TEST_PG_HOST=localhost TEST_PG_USER=postgres TEST_PG_PASSWORD=secret pytest
 - Database errors are logged server-side and never shown to users.
 
 ### Demo Credentials (demo mode only)
-With no database, any email/password logs you in as a student. With PostgreSQL connected, register a normal account.
+With no database and `DEMO_MODE=1`, any email/password logs you in as a student. Demo logins are always off when `DEMO_MODE` is unset. With PostgreSQL connected, register a normal account.
 
 | Role | Email | Password |
 |---|---|---|

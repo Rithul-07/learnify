@@ -201,9 +201,19 @@ def complete_lesson(slug, lesson_id):
     if db_available():
         try:
             cur = get_db().cursor()
-            cur.execute('SELECT id FROM courses WHERE slug=%s', (slug,))
+            # The lesson must belong to this course and the user must be
+            # enrolled; otherwise lessons from another course could count
+            # toward this course's certificate.
+            cur.execute('''
+                SELECT c.id FROM courses c
+                JOIN lessons l ON l.course_id = c.id AND l.id = %s
+                JOIN enrollments e ON e.course_id = c.id AND e.user_id = %s
+                WHERE c.slug = %s
+            ''', (lesson_id, session['user_id'], slug))
             course = cur.fetchone()
-            if course:
+            if not course:
+                flash('You need to be enrolled in this course to complete its lessons.', 'error')
+            else:
                 cur.execute('''
                     INSERT INTO lesson_progress (user_id, lesson_id, course_id, completed, completed_at)
                     VALUES (%s, %s, %s, TRUE, NOW())
@@ -217,9 +227,10 @@ def complete_lesson(slug, lesson_id):
                             (course['id'],))
                 total = cur.fetchone()['cnt']
                 cur.execute('''
-                    SELECT COUNT(*) AS cnt FROM lesson_progress
-                    WHERE user_id=%s AND course_id=%s AND completed=TRUE
-                ''', (session['user_id'], course['id']))
+                    SELECT COUNT(*) AS cnt FROM lesson_progress lp
+                    JOIN lessons l ON l.id = lp.lesson_id AND l.course_id = %s
+                    WHERE lp.user_id = %s AND lp.completed
+                ''', (course['id'], session['user_id']))
                 done = cur.fetchone()['cnt']
                 if done >= total and total > 0:
                     import uuid as _uuid

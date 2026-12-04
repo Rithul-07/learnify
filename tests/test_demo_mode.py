@@ -116,3 +116,13 @@ def test_logout_is_post_only(client):
 
 def test_demo_banner_shown_in_demo_mode(client):
     assert 'Demo mode' in client.get('/').get_data(as_text=True)
+
+
+def test_demo_login_disabled_without_demo_mode():
+    app = create_app({'TESTING': True, 'SECRET_KEY': 't', 'WTF_CSRF_ENABLED': False,
+                      'DB_AVAILABLE': False, 'DEMO_MODE': False})
+    client = app.test_client()
+    resp = client.post('/login', data={'email': 'admin@learnify.com', 'password': 'admin123'})
+    assert resp.headers['Location'].endswith('/login')
+    with client.session_transaction() as sess:
+        assert 'user_id' not in sess

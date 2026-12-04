@@ -128,3 +128,29 @@ def test_duplicate_registration_is_rejected(pg_app):
 
 def test_no_demo_banner_with_database(pg_app):
     assert 'Demo mode' not in pg_app.test_client().get('/').get_data(as_text=True)
+
+
+def test_cannot_complete_lessons_without_enrollment_or_from_other_course(pg_app):
+    admin = pg_app.test_client()
+    _register_and_login(admin, 'author', admin_key='admin-key')
+    admin.post('/admin/post-course', data={
+        'title': 'Tiny Course', 'description': 'One lesson', 'category_id': 1,
+        'status': 'published', 'section_title_0': 'Only', 'lesson_title_0_0': 'Hello'})
+    tiny_lesson = _query("SELECT l.id FROM lessons l JOIN courses c ON c.id=l.course_id "
+                         "WHERE c.slug='tiny-course'")[0][0]
+    other_lesson = _query("SELECT l.id FROM lessons l JOIN courses c ON c.id=l.course_id "
+                          "WHERE c.slug='go-concurrency' LIMIT 1")[0][0]
+
+    student = pg_app.test_client()
+    _register_and_login(student, 'cheater')
+    cheater = _query("SELECT id FROM users WHERE username='cheater'")[0][0]
+
+    # Not enrolled: nothing is recorded.
+    student.post(f'/courses/tiny-course/complete-lesson/{tiny_lesson}')
+    assert _query('SELECT 1 FROM lesson_progress WHERE user_id=%s', (cheater,)) == []
+
+    # Enrolled, but posting a lesson from a different course is rejected.
+    student.post('/courses/tiny-course/enroll')
+    student.post(f'/courses/tiny-course/complete-lesson/{other_lesson}')
+    assert _query('SELECT 1 FROM lesson_progress WHERE user_id=%s', (cheater,)) == []
+    assert _query('SELECT 1 FROM certificates WHERE user_id=%s', (cheater,)) == []
